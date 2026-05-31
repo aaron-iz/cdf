@@ -1,0 +1,10 @@
+{
+  "name": "cdf",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "cd to favorites",
+  "main": "index.js",
+  "dependencies": {
+    "@inquirer/prompts": "^7.5.2"
+  }
+}
