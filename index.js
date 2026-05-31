@@ -7,7 +7,7 @@ import { execSync } from 'child_process';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = join(homedir(), '.cdf');
+const DATA_DIR = join(process.env.APPDATA, 'cdf');
 const DATA_FILE = join(DATA_DIR, 'favorites.json');
 
 function loadFavorites() {

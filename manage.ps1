@@ -1,7 +1,7 @@
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$dataDir  = Join-Path $env:USERPROFILE ".cdf"
+$dataDir  = Join-Path $env:APPDATA "cdf"
 $dataFile = Join-Path $dataDir "favorites.json"
 
 if (-not (Test-Path $dataDir)) { New-Item -ItemType Directory -Path $dataDir -Force | Out-Null }
@@ -185,3 +185,4 @@ $btnSave.Add_Click({
 
 $form.Controls.AddRange(@($lv, $btnAdd, $btnRemove, $btnUp, $btnDown, $btnSave))
 [void]$form.ShowDialog()
+
