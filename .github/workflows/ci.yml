@@ -35,6 +35,9 @@ jobs:
       - name: Install Linux shell integration test dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends zsh fish
+      - name: Install macOS shell integration test dependencies
+        if: runner.os == 'macOS'
+        run: brew install fish
       - name: Native tests
         run: cargo test --locked --all-targets
       - name: Native build

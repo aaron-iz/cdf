@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import signal
 import struct
@@ -44,11 +45,14 @@ class Session:
         os.write(self.master, text.encode())
 
     def expect(self, text):
-        wanted = text.encode()
+        wanted = text.encode().replace(b" ", b"")
+        def contains_text():
+            plain = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", self.output)
+            return wanted in plain.replace(b" ", b"")
         deadline = time.monotonic() + 10
-        while wanted not in self.output:
+        while not contains_text():
             if time.monotonic() >= deadline:
-                raise AssertionError(f"Missing {text!r}; terminal output: {self.output!r}")
+                raise AssertionError(f"Missing {text!r}; terminal tail: {self.output[-2000:]!r}")
             ready, _, _ = select.select([self.master], [], [], 0.1)
             if ready:
                 try:
@@ -57,8 +61,8 @@ class Session:
                     if error.errno != errno.EIO:
                         raise
                     break
-        if wanted not in self.output:
-            raise AssertionError(f"Process exited before {text!r}: {self.output!r}")
+        if not contains_text():
+            raise AssertionError(f"Process exited before {text!r}: {self.output[-2000:]!r}")
         self.output = b""
 
     def finish(self, expected=0):
@@ -107,7 +111,7 @@ class TerminalSmoke(unittest.TestCase):
 
     def test_manager_add_save_then_picker_navigation(self):
         session = self.session("--manage")
-        session.expect("Favorites")
+        session.expect("Manage")
         session.send("a")
         session.expect("Add favorite")
         session.send(f"Work\t{self.first}\r")

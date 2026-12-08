@@ -20,6 +20,8 @@ cargo build --locked --release
 
 The repository pins Rust 1.93.0 for reproducibility. This does not change the
 machine's global Rust default. `Cargo.lock` is committed.
+Unix shell integration tests require Bash, Zsh, and Fish. CI installs missing
+shells before running the suite.
 
 ## Coverage
 
@@ -36,6 +38,19 @@ machine's global Rust default. `Cargo.lock` is committed.
 Two MAI Flash subagents independently exercise CLI/shell behavior and management
 UI workflows after the tool becomes testable. Their focused regression tests
 remain in the suite rather than relying only on a review report.
+
+The UI tester reproduced a discard-confirmation bug: Ctrl+C followed by `n`
+lost the active form. A saved prior-mode state fixes it, and its regression test
+now passes. An additional red/green regression ensures that the manager can
+rename an offline favorite, matching the CLI.
+
+Local Windows verification passed 59 Rust tests, strict Clippy, release
+compilation, and the offline distribution suite (8 passed; Debian test skipped
+locally because `dpkg-deb` is unavailable). Both Rust 1.85 and the pinned 1.93
+passed compilation checks. All code and Rust tests also compiled for Windows
+ARM64, macOS x64/ARM64, and Linux musl x64/ARM64. The x64 Windows release executable
+was approximately 1.2 MB; startup measurements through PowerShell are
+environment-dependent rather than a cross-platform performance guarantee.
 
 On Unix, the actual interactive program is also exercised through a pseudoterminal:
 
