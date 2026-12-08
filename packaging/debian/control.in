@@ -1,0 +1,9 @@
+Package: cdf
+Version: 2.0.0
+Section: utils
+Priority: optional
+Architecture: @@ARCH@@
+Maintainer: aaron-iz <aaron-iz@users.noreply.github.com>
+Homepage: https://github.com/aaron-iz/cdf
+Description: Change directory to favorites
+ Single-binary Rust command with opt-in shell integration.

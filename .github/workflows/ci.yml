@@ -1,0 +1,54 @@
+name: Native Rust and distribution checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+          - os: windows-11-arm
+          - os: macos-15-intel
+          - os: macos-15
+          - os: ubuntu-24.04
+          - os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.93.0'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Linux shell integration test dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends zsh fish
+      - name: Native tests
+        run: cargo test --locked --all-targets
+      - name: Native build
+        run: cargo build --locked
+      - name: Native Unix terminal functional tests
+        if: runner.os != 'Windows'
+        run: python3 tests/terminal_smoke.py target/debug/cdf
+      - name: CLI contract smoke test
+        shell: pwsh
+        run: |
+          $binary = if ($IsWindows) { 'target/debug/cdf.exe' } else { 'target/debug/cdf' }
+          ./scripts/smoke.ps1 -BinaryPath $binary
+      - name: Isolated distribution tests
+        shell: pwsh
+        run: |
+          $env:CDF_TEST_BINARY = if ($IsWindows) { 'target/debug/cdf.exe' } else { 'target/debug/cdf' }
+          node --test scripts/tests/distribution.test.cjs

@@ -1,0 +1,45 @@
+class Cdf < Formula
+  desc "Change directory to favorites"
+  homepage "https://github.com/aaron-iz/cdf"
+  version "2.0.0"
+
+  on_macos do
+    on_intel do
+      url "@@BASE_URL@@/cdf-2.0.0-x86_64-apple-darwin.tar.gz"
+      sha256 "@@MAC_X64_SHA@@"
+    end
+    on_arm do
+      url "@@BASE_URL@@/cdf-2.0.0-aarch64-apple-darwin.tar.gz"
+      sha256 "@@MAC_ARM64_SHA@@"
+    end
+  end
+
+  on_linux do
+    on_intel do
+      url "@@BASE_URL@@/cdf-2.0.0-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "@@LINUX_X64_SHA@@"
+    end
+    on_arm do
+      url "@@BASE_URL@@/cdf-2.0.0-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "@@LINUX_ARM64_SHA@@"
+    end
+  end
+
+  def install
+    bin.install "cdf"
+  end
+
+  def caveats
+    <<~EOS
+      Shell integration is opt-in. Review `cdf init bash`, `cdf init zsh`,
+      or `cdf init fish` and add it to your profile yourself.
+    EOS
+  end
+
+  test do
+    assert_match "cdf 2.0.0", shell_output("#{bin}/cdf --version")
+    %w[bash zsh fish powershell].each do |shell|
+      refute_empty shell_output("#{bin}/cdf init #{shell}")
+    end
+  end
+end

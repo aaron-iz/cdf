@@ -1,0 +1,11 @@
+PackageIdentifier: AaronIz.cdf
+PackageVersion: 2.0.0
+PackageLocale: en-US
+Publisher: aaron-iz
+PackageName: cdf
+PackageUrl: https://github.com/aaron-iz/cdf
+License: NOASSERTION
+ShortDescription: Change directory to favorites
+Description: Single-binary Rust command with opt-in shell integration.
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

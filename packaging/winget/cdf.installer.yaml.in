@@ -1,0 +1,17 @@
+# Unpublished template; render with scripts/render-manifests.ps1.
+PackageIdentifier: AaronIz.cdf
+PackageVersion: 2.0.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: cdf.exe
+    PortableCommandAlias: cdf
+Installers:
+  - Architecture: x64
+    InstallerUrl: "@@BASE_URL@@/cdf-2.0.0-x86_64-pc-windows-msvc.zip"
+    InstallerSha256: @@WIN_X64_SHA@@
+  - Architecture: arm64
+    InstallerUrl: "@@BASE_URL@@/cdf-2.0.0-aarch64-pc-windows-msvc.zip"
+    InstallerSha256: @@WIN_ARM64_SHA@@
+ManifestType: installer
+ManifestVersion: 1.6.0
