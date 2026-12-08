@@ -67,6 +67,14 @@ class Session:
 
     def finish(self, expected=0):
         try:
+            # macOS PTYs have small buffers; drain rendering while waiting for exit.
+            deadline = time.monotonic() + 10
+            while self.process.poll() is None:
+                if time.monotonic() >= deadline:
+                    raise AssertionError(f"Exit timed out; terminal tail: {self.output[-2000:]!r}")
+                ready, _, _ = select.select([self.master], [], [], 0.05)
+                if ready:
+                    self.output += os.read(self.master, 65536)
             output, _ = self.process.communicate(timeout=10)
             assert self.process.returncode == expected, self.process.returncode
             assert termios.tcgetattr(self.slave) == self.original, "terminal attributes not restored"
