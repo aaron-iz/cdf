@@ -42,7 +42,19 @@ class Session:
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
 
     def send(self, text):
-        os.write(self.master, text.encode())
+        pending = memoryview(text.encode())
+        deadline = time.monotonic() + 10
+        while pending:
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"Input blocked with {len(pending)} bytes remaining")
+            readable, writable, _ = select.select([self.master], [self.master], [], 0.1)
+            if readable:
+                self.output += os.read(self.master, 65536)
+            if writable:
+                written = os.write(self.master, pending[:256])
+                if written == 0:
+                    raise AssertionError("Terminal accepted no input")
+                pending = pending[written:]
 
     def expect(self, text):
         wanted = text.encode().replace(b" ", b"")
