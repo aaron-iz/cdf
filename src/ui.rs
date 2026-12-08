@@ -18,7 +18,7 @@ use ratatui::{
 use std::{
     io::{self, IsTerminal},
     path::PathBuf,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -629,7 +629,7 @@ fn interactive(mut app: App, store: Option<&Store>) -> Result<Option<usize>> {
                 Ok(())
             },
             || event::read().map_err(Into::into),
-            || event::poll(Duration::ZERO).map_err(Into::into),
+            || event::poll(EVENT_DRAIN_TIMEOUT).map_err(Into::into),
         )?;
         match action {
             Action::Continue => {}
@@ -648,6 +648,7 @@ fn interactive(mut app: App, store: Option<&Store>) -> Result<Option<usize>> {
 }
 
 const MAX_EVENTS_PER_FRAME: usize = 256;
+const EVENT_DRAIN_TIMEOUT: Duration = Duration::from_millis(16);
 
 fn handle_event(app: &mut App, event: Event) -> Action {
     match event {
@@ -667,15 +668,30 @@ fn handle_event(app: &mut App, event: Event) -> Action {
 
 fn event_cycle(
     app: &mut App,
+    render: impl FnMut(&mut App) -> Result<()>,
+    read: impl FnMut() -> Result<Event>,
+    ready: impl FnMut() -> Result<bool>,
+) -> Result<Action> {
+    event_cycle_with_budget(app, render, read, ready, Instant::now)
+}
+
+fn event_cycle_with_budget(
+    app: &mut App,
     mut render: impl FnMut(&mut App) -> Result<()>,
     mut read: impl FnMut() -> Result<Event>,
     mut ready: impl FnMut() -> Result<bool>,
+    mut now: impl FnMut() -> Instant,
 ) -> Result<Action> {
     render(app)?;
     // Bounded draining keeps terminal output from accumulating one frame per queued event.
+    let started = now();
     let mut action = handle_event(app, read()?);
     let mut handled = 1;
-    while handled < MAX_EVENTS_PER_FRAME && action == Action::Continue && ready()? {
+    while handled < MAX_EVENTS_PER_FRAME
+        && now().duration_since(started) < EVENT_DRAIN_TIMEOUT
+        && action == Action::Continue
+        && ready()?
+    {
         action = handle_event(app, read()?);
         handled += 1;
     }
@@ -719,6 +735,7 @@ mod event_loop_tests {
         }
         events.borrow_mut().push_back(press(KeyCode::Char('s')));
         let mut frames = 0;
+        let mut consumed = 0;
 
         loop {
             let action = event_cycle(
@@ -727,7 +744,11 @@ mod event_loop_tests {
                     frames += 1;
                     Ok(())
                 },
-                || events.borrow_mut().pop_front().context("missing event"),
+                || {
+                    let event = events.borrow_mut().pop_front().context("missing event")?;
+                    consumed += 1;
+                    Ok(event)
+                },
                 || Ok(!events.borrow().is_empty()),
             )
             .unwrap();
@@ -737,7 +758,53 @@ mod event_loop_tests {
         }
 
         assert_eq!(frames, 3);
+        assert_eq!(consumed, 601);
         assert!(events.borrow().is_empty());
+    }
+
+    #[test]
+    fn batch_limit_leaves_the_next_event_for_the_next_frame() {
+        let mut app = App::new(Vec::new(), true);
+        let events = RefCell::new(VecDeque::from_iter(
+            std::iter::repeat_with(|| press(KeyCode::Down)).take(MAX_EVENTS_PER_FRAME + 1),
+        ));
+
+        assert_eq!(
+            event_cycle(
+                &mut app,
+                |_| Ok(()),
+                || events.borrow_mut().pop_front().context("missing event"),
+                || Ok(!events.borrow().is_empty()),
+            )
+            .unwrap(),
+            Action::Continue
+        );
+        assert_eq!(events.borrow().len(), 1);
+    }
+
+    #[test]
+    fn batch_time_limit_prevents_continuous_input_from_starving_redraw() {
+        let mut app = App::new(Vec::new(), true);
+        let base = Instant::now();
+        let mut ticks = 0;
+        let action = event_cycle_with_budget(
+            &mut app,
+            |_| Ok(()),
+            || Ok(press(KeyCode::Down)),
+            || Ok(true),
+            || {
+                ticks += 1;
+                if ticks == 1 {
+                    base
+                } else {
+                    base + EVENT_DRAIN_TIMEOUT
+                }
+            },
+        )
+        .unwrap();
+
+        assert_eq!(action, Action::Continue);
+        assert_eq!(ticks, 2);
     }
 
     #[test]

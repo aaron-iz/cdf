@@ -68,15 +68,22 @@ MAI Code traced progressive sluggishness to rendering once for every queued
 terminal input event. Repeated navigation accumulated slow output work faster
 than it could be displayed, so later input appeared increasingly delayed.
 The event loop now processes bounded batches of at most 256 events before
-redrawing. Save, quit, and navigation actions stop the batch immediately.
+redrawing, with a 16ms elapsed-time budget so continuous input cannot starve
+the screen. Save, quit, and navigation actions stop the batch immediately.
+Drain polling uses a positive timeout because Crossterm 0.28's Unix reader
+does not reliably expose already-parsed events with a zero-duration poll.
 
 Deterministic tests cover 601 queued events completing in three redraw cycles
-and terminal actions leaving subsequent events unconsumed. The Unix terminal
-suite also sends 200 Down/Up pairs followed by move-and-save commands and checks
-the exact persisted result.
+and terminal actions leaving subsequent events unconsumed. Tests also cover
+the batch boundary and continuous-input redraw deadlines. The Unix terminal
+suite sends 200 Down/Up pairs followed by move-and-save commands and checks
+the exact persisted result. Its driver uses nonblocking I/O, drains output,
+and handles short writes. Arrow input is paced in complete CSI sequences:
+Crossterm 0.28 can mishandle an artificial unpaced >1KB CSI burst split across
+its fixed-size Unix read buffer.
 
-In an actual local Windows WinPTY session, the same navigation/move/save
-sequence took 11.204 seconds before the fix and 0.073 seconds afterward, with
+In an initial local Windows WinPTY comparison, the same navigation/move/save
+sequence took 11.204 seconds before batching and 0.073 seconds afterward, with
 terminal output falling from 14,443 to 234 bytes. Both runs saved identical
 favorites. These are measurements of this reproduction on one machine, not
 cross-platform latency guarantees.

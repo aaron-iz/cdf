@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   native:
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:

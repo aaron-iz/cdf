@@ -24,6 +24,7 @@ BINARY = str(Path(sys.argv.pop(1)).resolve())
 class Session:
     def __init__(self, config, *args):
         self.master, self.slave = pty.openpty()
+        os.set_blocking(self.master, False)
         self.original = termios.tcgetattr(self.slave)
         self.resize(100, 30)
         env = os.environ.copy()
@@ -49,12 +50,18 @@ class Session:
                 raise AssertionError(f"Input blocked with {len(pending)} bytes remaining")
             readable, writable, _ = select.select([self.master], [self.master], [], 0.1)
             if readable:
-                self.output += os.read(self.master, 65536)
+                try:
+                    self.output += os.read(self.master, 65536)
+                except BlockingIOError:
+                    pass
             if writable:
-                written = os.write(self.master, pending[:256])
-                if written == 0:
-                    raise AssertionError("Terminal accepted no input")
-                pending = pending[written:]
+                try:
+                    written = os.write(self.master, pending[:255])
+                except BlockingIOError:
+                    continue
+                if written:
+                    pending = pending[written:]
+                    time.sleep(0.02)
 
     def expect(self, text):
         wanted = text.encode().replace(b" ", b"")
@@ -70,9 +77,10 @@ class Session:
                 try:
                     self.output += os.read(self.master, 65536)
                 except OSError as error:
-                    if error.errno != errno.EIO:
+                    if error.errno not in (errno.EAGAIN, errno.EIO, errno.EWOULDBLOCK):
                         raise
-                    break
+                    if error.errno == errno.EIO:
+                        break
         if not contains_text():
             raise AssertionError(f"Process exited before {text!r}: {self.output[-2000:]!r}")
         self.output = b""
@@ -86,7 +94,10 @@ class Session:
                     raise AssertionError(f"Exit timed out; terminal tail: {self.output[-2000:]!r}")
                 ready, _, _ = select.select([self.master], [], [], 0.05)
                 if ready:
-                    self.output += os.read(self.master, 65536)
+                    try:
+                        self.output += os.read(self.master, 65536)
+                    except BlockingIOError:
+                        pass
             output, _ = self.process.communicate(timeout=10)
             assert self.process.returncode == expected, self.process.returncode
             assert termios.tcgetattr(self.slave) == self.original, "terminal attributes not restored"
