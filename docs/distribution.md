@@ -91,6 +91,19 @@ $cdf = Join-Path $env:LOCALAPPDATA 'Programs\cdf\bin\cdf.exe'
 To persist it, add the final command to the desired PowerShell profile yourself,
 using the installed path rather than relying on `$cdf` being defined next time.
 
+When upgrading, replace the old `cdf` function rather than leaving it alongside
+the new hook. For the default installation, use this complete profile line:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\cdf\bin\cdf.exe" init powershell | Out-String | Invoke-Expression
+```
+
+Reload the profile or restart PowerShell. No repository checkout, Node, or Rust
+toolchain is needed to run the installed binary. The installer never rewrites
+`%APPDATA%\cdf\favorites.json`; back up that file before upgrading, then use
+`cdf list` to verify the retained data. The executable's directory can optionally
+be added to your user PATH for direct invocation from other shells.
+
 ### Linux/macOS (POSIX sh)
 
 Requires `sh`, `tar`, and either `sha256sum` or macOS's `shasum`.

@@ -43,11 +43,6 @@ jobs:
         run: cargo test --locked --all-targets
       - name: Native build
         run: cargo build --locked
-      - name: Legacy installed launcher compatibility
-        shell: pwsh
-        run: |
-          $env:CDF_TEST_BINARY = if ($IsWindows) { 'target/debug/cdf.exe' } else { 'target/debug/cdf' }
-          node --test tests/legacy_launcher.test.cjs
       - name: Native Unix terminal functional tests
         if: runner.os != 'Windows'
         run: python3 tests/terminal_smoke.py target/debug/cdf

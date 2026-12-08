@@ -1,9 +1,10 @@
-"""Windows ConPTY coverage for sustained input and the legacy Node launcher."""
+"""Windows ConPTY coverage for sustained input and installed native shell hooks."""
 
 import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -79,10 +80,12 @@ class WindowsTerminalSmoke(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.config = self.root / "favorites.json"
-        self.first = self.root / "first"
-        self.second = self.root / "second"
+        self.first = self.root / "first [x]"
+        self.second = self.root / "second [x]"
         self.first.mkdir()
         self.second.mkdir()
+        for directory in (self.first, self.second):
+            (directory / "native-marker").write_text("present", encoding="utf-8")
         self.favorites = [
             {"name": "First", "path": str(self.first)},
             {"name": "Second", "path": str(self.second)},
@@ -104,29 +107,35 @@ class WindowsTerminalSmoke(unittest.TestCase):
         saved = json.loads(self.config.read_text(encoding="utf-8"))
         self.assertEqual([item["name"] for item in saved], ["Second", "First"])
 
-    def test_old_powershell_function_changes_directory_through_node_launcher(self):
-        powershell = shutil.which("powershell.exe") or shutil.which("pwsh.exe")
-        node = shutil.which("node.exe") or shutil.which("node")
-        self.assertIsNotNone(powershell)
-        self.assertIsNotNone(node)
-        launcher = ROOT / "index.js"
-        profile = self.root / "legacy.ps1"
-        profile.write_text(
-            "\n".join(
-                [
-                    f"$cdfScript = '{launcher}'",
-                    "$path = node $cdfScript",
-                    "if ($LASTEXITCODE -eq 0 -and $path) { Set-Location $path.Trim() }",
-                    'Write-Output "CDF_LEGACY_CWD=$((Get-Location).Path)"',
-                ]
-            ),
+    def assert_native_hook_navigates_without_path(self, shell):
+        installed = self.root / "installed ' [native]"
+        installed.mkdir()
+        binary = installed / "cdf.exe"
+        shutil.copy2(BINARY, binary)
+        initializer = subprocess.run(
+            [str(binary), "init", "powershell"],
+            check=True,
+            capture_output=True,
             encoding="utf-8",
+        ).stdout
+        profile = self.root / "native.ps1"
+        profile.write_text(
+            "$env:Path = ''\n"
+            + initializer
+            + '\ncdf\nWrite-Output "CDF_PICKER_CWD=$((Get-Location).ProviderPath)"\n'
+            + "if (-not (Get-ChildItem -LiteralPath . | Where-Object Name -eq 'native-marker')) { exit 1 }\n"
+            + 'cdf 1\nWrite-Output "CDF_INDEX_CWD=$((Get-Location).ProviderPath)"\n'
+            + "if (-not (Get-ChildItem -LiteralPath . | Where-Object Name -eq 'native-marker')) { exit 1 }\n",
+            encoding="utf-8-sig",
         )
+        original_data = self.config.read_bytes()
+        powershell = shutil.which(shell)
+        self.assertIsNotNone(powershell)
         session = Session(
             powershell,
             f'-NoLogo -NoProfile -File "{profile}"',
             cwd=self.root,
-            env={"CDF_BINARY": str(BINARY), "CDF_CONFIG": str(self.config)},
+            env={"CDF_CONFIG": str(self.config)},
         )
         self.addCleanup(session.terminal.cancel_io)
         session.expect("Favorites")
@@ -134,13 +143,24 @@ class WindowsTerminalSmoke(unittest.TestCase):
         session.send("\x1b[B\r")
         output = session.finish()
 
-        self.assertIn("CDF_LEGACY_CWD=", output)
-        reported = output.split("CDF_LEGACY_CWD=", 1)[1].splitlines()[0]
-        self.assertTrue(
-            os.path.samefile(reported, self.second),
-            f"legacy function selected {reported!r}, expected {self.second!s}",
-        )
+        for marker, expected in (
+            ("CDF_PICKER_CWD=", self.second),
+            ("CDF_INDEX_CWD=", self.first),
+        ):
+            self.assertIn(marker, output)
+            reported = output.split(marker, 1)[1].splitlines()[0]
+            self.assertTrue(
+                os.path.samefile(reported, expected),
+                f"native hook selected {reported!r}, expected {expected!s}",
+            )
+        self.assertEqual(self.config.read_bytes(), original_data)
         self.assertEqual(Path.cwd(), ROOT, "the parent process must not change directory")
+
+    def test_native_hook_navigates_in_windows_powershell_without_path(self):
+        self.assert_native_hook_navigates_without_path("powershell.exe")
+
+    def test_native_hook_navigates_in_powershell_7_without_path(self):
+        self.assert_native_hook_navigates_without_path("pwsh.exe")
 
 
 if __name__ == "__main__":

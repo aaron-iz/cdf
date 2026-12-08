@@ -54,6 +54,12 @@ end
         $cdfStatus = $LASTEXITCODE
         if ($cdfStatus -eq 0 -and (Get-Item -LiteralPath $cdfFile).Length -gt 0) {{
             $cdfPath = [IO.File]::ReadAllText($cdfFile)
+            # Keep PowerShell in its ordinary filesystem namespace, not Windows verbatim paths.
+            if ($cdfPath.StartsWith('\\?\UNC\', [StringComparison]::OrdinalIgnoreCase)) {{
+                $cdfPath = '\\' + $cdfPath.Substring(8)
+            }} elseif ($cdfPath -match '^\\\\\?\\[A-Za-z]:\\') {{
+                $cdfPath = $cdfPath.Substring(4)
+            }}
             Set-Location -LiteralPath $cdfPath -ErrorAction Stop
         }}
         $global:LASTEXITCODE = $cdfStatus

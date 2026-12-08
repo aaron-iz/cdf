@@ -88,24 +88,25 @@ terminal output falling from 14,443 to 234 bytes. Both runs saved identical
 favorites. These are measurements of this reproduction on one machine, not
 cross-platform latency guarantees.
 
-The old installed PowerShell function still calls `node index.js`. That entry
-point is retained as a dependency-free native launcher, with Node regression
-tests for command forwarding, clean selection stdout, failure propagation,
-and missing-binary instructions. No profile migration is required to keep
-the original no-argument picker and `--manage` commands working.
-
 Windows x64 CI also runs actual terminal tests through WinPTY:
 
 ```powershell
 python -m pip install -r tests\requirements-windows.txt
 python tests\windows_terminal_smoke.py target\debug\cdf.exe
-node --test tests\legacy_launcher.test.cjs
 ```
 
-They exercise the sustained navigation/move/save sequence and the exact old
-PowerShell function's no-argument Node launcher, checking that choosing a
-favorite actually changes the shell's working directory. Both tests passed
-locally without changing either installed PowerShell profile.
+They exercise the sustained navigation/move/save sequence and relocated native
+shell hooks under both Windows PowerShell 5.1 and PowerShell 7. The hooks run
+with an empty PATH, proving that neither Node nor Cargo is needed. Tests cover
+both picker and indexed directory changes, quoted installation paths, and
+byte-for-byte preservation of the favorites file. A red/green regression also
+covers ordinary current-directory paths and directory enumeration after entering
+bracketed directories: the native PowerShell hook converts Windows verbatim
+drive/UNC paths to ordinary shell paths before changing directory. Tests do not
+rely on Windows PowerShell 5.1's broken relative `-LiteralPath` file lookups in
+bracketed directories, which also fail without cdf.
+The obsolete runtime and its launcher tests are removed; existing installations
+must replace their old profile hook as documented in the README.
 
 ## Platform evidence and limits
 

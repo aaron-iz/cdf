@@ -64,8 +64,9 @@ fn powershell_initializer_quotes_apostrophe_and_shell_characters_in_executable_p
 #[test]
 fn powershell_wrapper_navigation_has_no_stdout_and_changes_directory() {
     let dir = TempDir::new().unwrap();
-    let target = dir.path().join("unicode 日本語 & ' folder");
+    let target = dir.path().join("unicode 日本語 & ' [folder]");
     std::fs::create_dir(&target).unwrap();
+    std::fs::write(target.join("marker.txt"), "present").unwrap();
     let config = dir.path().join("favorites.json");
 
     let add = Command::new(env!("CARGO_BIN_EXE_cdf"))
@@ -82,26 +83,34 @@ fn powershell_wrapper_navigation_has_no_stdout_and_changes_directory() {
     );
 
     let script = format!(
-        "{}\n\
+        "[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)\n{}\n\
          cdf --config '{}' 1\n\
          [Console]::WriteLine(('PWD=' + (Get-Location).ProviderPath))\n\
-         [Console]::WriteLine(('CODE=' + $LASTEXITCODE))\n",
+         [Console]::WriteLine(('CODE=' + $LASTEXITCODE))\n\
+         [Console]::WriteLine(('MARKER=' + ((Get-ChildItem -LiteralPath . | Where-Object Name -eq 'marker.txt').Name)))\n",
         init("powershell").replace("{}", ""),
         config.display().to_string().replace('\'', "''")
     );
     let script_path = dir.path().join("navigate.ps1");
-    std::fs::write(&script_path, script).unwrap();
-    let output = Command::new("pwsh")
-        .args(["-NoProfile", "-File"])
-        .arg(&script_path)
-        .output()
-        .unwrap();
-    let text = String::from_utf8(output.stdout).unwrap();
-    assert!(
-        text.contains(&format!("PWD={}", target.canonicalize().unwrap().display())),
-        "stdout={text:?}, stderr={}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    std::fs::write(&script_path, format!("\u{feff}{script}")).unwrap();
+    let canonical = target.canonicalize().unwrap();
+    let expected = canonical.to_str().unwrap().strip_prefix(r"\\?\").unwrap();
+    for shell in ["powershell", "pwsh"] {
+        let output = Command::new(shell)
+            .args(["-NoProfile", "-File"])
+            .arg(&script_path)
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            output.status.success()
+                && text.contains(&format!("PWD={expected}"))
+                && text.contains("CODE=0")
+                && text.contains("MARKER=marker.txt"),
+            "{shell}: stdout={text:?}, stderr={}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 }
 
 #[cfg(windows)]

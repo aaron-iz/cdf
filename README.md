@@ -115,14 +115,19 @@ to overwrite changes saved by another process while its draft was open.
 Back up important favorites as usual; filesystem durability and locking depend
 on the underlying filesystem, particularly network shares.
 
-The legacy `manage.ps1` is retained only to preserve a pre-existing local change;
-the Rust tool never invokes it. Existing Node-based PowerShell profiles continue
-to work through a dependency-free `index.js` compatibility launcher after
-`cargo build --release`. It forwards to the Rust release executable without
-changing your profile. Use `cdf init powershell` to adopt the native wrapper
-and enable directory changes for indexed commands too. `cmd.exe` users can
-invoke the binary but must use PowerShell or another supported shell for the
-directory-changing wrapper.
+When upgrading from the old version, install the native archive and replace the
+old `cdf` function in your shell profile with the appropriate initialization
+command above. On Windows, the default offline installation uses:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\cdf\bin\cdf.exe" init powershell | Out-String | Invoke-Expression
+```
+
+Restart your shell or reload its profile after making that change. The old
+Node launcher and Windows Forms manager are no longer included. Installation
+does not modify your favorites; back up the JSON file before upgrading.
+`cmd.exe` users can invoke the binary but must use PowerShell or another
+supported shell for the directory-changing wrapper.
 
 ## Development
 
