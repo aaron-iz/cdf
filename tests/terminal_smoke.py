@@ -167,6 +167,17 @@ class TerminalSmoke(unittest.TestCase):
         session.send("/Second\r\r")
         self.assertEqual(session.finish(), str(self.second))
 
+    def test_sustained_navigation_preserves_later_edit_and_save(self):
+        self.seed()
+        session = self.session("--manage")
+        session.expect("Manage")
+        session.send("\x1b[B\x1b[A" * 200 + "\x1b[Bm1\rs")
+        self.assertEqual(session.finish(), "")
+        self.assertEqual(
+            [item["name"] for item in json.loads(self.config.read_text())],
+            ["Second", "First"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

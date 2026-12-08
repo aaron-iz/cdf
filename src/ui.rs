@@ -18,6 +18,7 @@ use ratatui::{
 use std::{
     io::{self, IsTerminal},
     path::PathBuf,
+    time::Duration,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -621,20 +622,15 @@ fn interactive(mut app: App, store: Option<&Store>) -> Result<Option<usize>> {
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stderr()))?;
     terminal.clear()?;
     loop {
-        terminal.draw(|frame| app.draw(frame))?;
-        let action = match event::read()? {
-            Event::Key(key) => app.key(key),
-            Event::Paste(text) => {
-                for c in text.chars().filter(|c| !c.is_control()) {
-                    // Pasted text must never trigger list commands or confirmations.
-                    if matches!(app.mode, Mode::Form { .. } | Mode::Filter | Mode::Move(_)) {
-                        app.key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
-                    }
-                }
-                Action::Continue
-            }
-            _ => Action::Continue,
-        };
+        let action = event_cycle(
+            &mut app,
+            |app| {
+                terminal.draw(|frame| app.draw(frame))?;
+                Ok(())
+            },
+            || event::read().map_err(Into::into),
+            || event::poll(Duration::ZERO).map_err(Into::into),
+        )?;
         match action {
             Action::Continue => {}
             Action::Quit => return Ok(None),
@@ -649,6 +645,41 @@ fn interactive(mut app: App, store: Option<&Store>) -> Result<Option<usize>> {
             }
         }
     }
+}
+
+const MAX_EVENTS_PER_FRAME: usize = 256;
+
+fn handle_event(app: &mut App, event: Event) -> Action {
+    match event {
+        Event::Key(key) => app.key(key),
+        Event::Paste(text) => {
+            for c in text.chars().filter(|c| !c.is_control()) {
+                // Pasted text must never trigger list commands or confirmations.
+                if matches!(app.mode, Mode::Form { .. } | Mode::Filter | Mode::Move(_)) {
+                    app.key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+                }
+            }
+            Action::Continue
+        }
+        _ => Action::Continue,
+    }
+}
+
+fn event_cycle(
+    app: &mut App,
+    mut render: impl FnMut(&mut App) -> Result<()>,
+    mut read: impl FnMut() -> Result<Event>,
+    mut ready: impl FnMut() -> Result<bool>,
+) -> Result<Action> {
+    render(app)?;
+    // Bounded draining keeps terminal output from accumulating one frame per queued event.
+    let mut action = handle_event(app, read()?);
+    let mut handled = 1;
+    while handled < MAX_EVENTS_PER_FRAME && action == Action::Continue && ready()? {
+        action = handle_event(app, read()?);
+        handled += 1;
+    }
+    Ok(action)
 }
 
 pub fn manage(store: &Store) -> Result<()> {
@@ -667,4 +698,65 @@ pub fn pick(items: &[Favorite]) -> Result<Option<usize>> {
         "No favorites yet. Run `cdf --manage` or `cdf add NAME PATH`"
     );
     interactive(App::new(items.to_vec(), false), None)
+}
+
+#[cfg(test)]
+mod event_loop_tests {
+    use super::*;
+    use std::{cell::RefCell, collections::VecDeque};
+
+    fn press(code: KeyCode) -> Event {
+        Event::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    }
+
+    #[test]
+    fn sustained_input_is_batched_into_bounded_number_of_frames() {
+        let mut app = App::new(Vec::new(), true);
+        let events = RefCell::new(VecDeque::new());
+        for _ in 0..300 {
+            events.borrow_mut().push_back(press(KeyCode::Down));
+            events.borrow_mut().push_back(press(KeyCode::Up));
+        }
+        events.borrow_mut().push_back(press(KeyCode::Char('s')));
+        let mut frames = 0;
+
+        loop {
+            let action = event_cycle(
+                &mut app,
+                |_| {
+                    frames += 1;
+                    Ok(())
+                },
+                || events.borrow_mut().pop_front().context("missing event"),
+                || Ok(!events.borrow().is_empty()),
+            )
+            .unwrap();
+            if action != Action::Continue {
+                break;
+            }
+        }
+
+        assert_eq!(frames, 3);
+        assert!(events.borrow().is_empty());
+    }
+
+    #[test]
+    fn terminal_action_does_not_consume_queued_followup_events() {
+        let mut app = App::new(Vec::new(), true);
+        let events = RefCell::new(VecDeque::from([
+            press(KeyCode::Char('s')),
+            press(KeyCode::Char('q')),
+        ]));
+
+        let action = event_cycle(
+            &mut app,
+            |_| Ok(()),
+            || events.borrow_mut().pop_front().context("missing event"),
+            || Ok(!events.borrow().is_empty()),
+        )
+        .unwrap();
+
+        assert_eq!(action, Action::Save);
+        assert_eq!(events.borrow().len(), 1);
+    }
 }

@@ -62,6 +62,44 @@ These tests add/save a favorite, navigate through the picker, cancel with Ctrl+C
 discard a draft, resize the terminal, filter by name, and verify terminal
 attributes are restored after exit. They use isolated temporary files.
 
+## Sustained-input rendering regression
+
+MAI Code traced progressive sluggishness to rendering once for every queued
+terminal input event. Repeated navigation accumulated slow output work faster
+than it could be displayed, so later input appeared increasingly delayed.
+The event loop now processes bounded batches of at most 256 events before
+redrawing. Save, quit, and navigation actions stop the batch immediately.
+
+Deterministic tests cover 601 queued events completing in three redraw cycles
+and terminal actions leaving subsequent events unconsumed. The Unix terminal
+suite also sends 200 Down/Up pairs followed by move-and-save commands and checks
+the exact persisted result.
+
+In an actual local Windows WinPTY session, the same navigation/move/save
+sequence took 11.204 seconds before the fix and 0.073 seconds afterward, with
+terminal output falling from 14,443 to 234 bytes. Both runs saved identical
+favorites. These are measurements of this reproduction on one machine, not
+cross-platform latency guarantees.
+
+The old installed PowerShell function still calls `node index.js`. That entry
+point is retained as a dependency-free native launcher, with Node regression
+tests for command forwarding, clean selection stdout, failure propagation,
+and missing-binary instructions. No profile migration is required to keep
+the original no-argument picker and `--manage` commands working.
+
+Windows x64 CI also runs actual terminal tests through WinPTY:
+
+```powershell
+python -m pip install -r tests\requirements-windows.txt
+python tests\windows_terminal_smoke.py target\debug\cdf.exe
+node --test tests\legacy_launcher.test.cjs
+```
+
+They exercise the sustained navigation/move/save sequence and the exact old
+PowerShell function's no-argument Node launcher, checking that choosing a
+favorite actually changes the shell's working directory. Both tests passed
+locally without changing either installed PowerShell profile.
+
 ## Platform evidence and limits
 
 Native Windows execution, target compilation checks, and remote CI execution

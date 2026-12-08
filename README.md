@@ -116,8 +116,11 @@ Back up important favorites as usual; filesystem durability and locking depend
 on the underlying filesystem, particularly network shares.
 
 The legacy `manage.ps1` is retained only to preserve a pre-existing local change;
-the Rust tool never invokes it. Remove the old Node-based `cdf` function from
-your PowerShell profile before initializing the new one. `cmd.exe` users can
+the Rust tool never invokes it. Existing Node-based PowerShell profiles continue
+to work through a dependency-free `index.js` compatibility launcher after
+`cargo build --release`. It forwards to the Rust release executable without
+changing your profile. Use `cdf init powershell` to adopt the native wrapper
+and enable directory changes for indexed commands too. `cmd.exe` users can
 invoke the binary but must use PowerShell or another supported shell for the
 directory-changing wrapper.
 
