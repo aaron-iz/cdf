@@ -1,0 +1,98 @@
+name: Build distribution artifacts (no publishing)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'rewrite/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            rustflags: '-C target-feature=+crt-static'
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            rustflags: '-C target-feature=+crt-static'
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+          - os: macos-15
+            target: aarch64-apple-darwin
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.93.0'
+          targets: ${{ matrix.target }}
+      - name: Install native musl tooling
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends musl-tools zsh fish
+      - name: Install macOS shell integration test dependencies
+        if: runner.os == 'macOS'
+        run: brew install fish
+      - name: Native tests
+        run: cargo test --locked --all-targets
+      - name: Build release binary
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags || '' }}
+        run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: Test release target
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags || '' }}
+        run: cargo test --locked --release --target ${{ matrix.target }} --all-targets
+      - name: Check CLI contract and archive binary
+        shell: pwsh
+        run: |
+          $binary = 'target/${{ matrix.target }}/release/cdf'
+          if ($IsWindows) { $binary += '.exe' }
+          ./scripts/smoke.ps1 -BinaryPath $binary
+          ./scripts/package.ps1 -BinaryPath $binary -Target '${{ matrix.target }}' -OutputDirectory dist
+      - name: Build Debian package from musl binary
+        if: runner.os == 'Linux'
+        run: sh scripts/build-deb.sh --binary target/${{ matrix.target }}/release/cdf --target ${{ matrix.target }} --output dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cdf-2.0.0-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  checksums:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cdf-2.0.0-*
+          path: dist
+          merge-multiple: true
+      - name: Verify sidecars and assemble SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          test "$(find . -maxdepth 1 -name '*.sha256' | wc -l)" -eq 8
+          cat ./*.sha256 | LC_ALL=C sort -k2 > SHA256SUMS
+          sha256sum --strict --check SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cdf-2.0.0-all-artifacts
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
